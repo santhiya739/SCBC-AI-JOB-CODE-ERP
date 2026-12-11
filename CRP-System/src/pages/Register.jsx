@@ -2,8 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+
 import Layout from "../components/Layout.jsx";
 import { db } from "../firebase.js";
+
 import Step1Company from "./steps/Step1Company.jsx";
 import Step2Directors from "./steps/Step2Directors.jsx";
 import Step3Stakeholders from "./steps/Step3Stakeholders.jsx";
@@ -12,10 +14,12 @@ import Step5Beneficial from "./steps/Step5Beneficial.jsx";
 import Step6Office from "./steps/Step6Office.jsx";
 import Step7Upload from "./steps/Step7Upload.jsx";
 import Step8Review from "./steps/Step8Review.jsx";
+
 import {
   validateStep1,
   validateStep6,
 } from "../utils/registrationValidation.js";
+
 import {
   getLocalRegistration,
   isFirebaseConfigured,
@@ -35,6 +39,38 @@ const STEPS = [
   { number: 8, key: "review", label: "Review & Submit" },
 ];
 
+// Preserve useful local values when Firebase contains empty values.
+function mergeSavedValues(localValue, cloudValue) {
+  if (cloudValue === undefined || cloudValue === null || cloudValue === "") {
+    return localValue ?? cloudValue;
+  }
+
+  if (Array.isArray(cloudValue)) {
+    return cloudValue.length > 0 ? cloudValue : (localValue ?? cloudValue);
+  }
+
+  if (
+    typeof cloudValue === "object" &&
+    cloudValue !== null &&
+    typeof localValue === "object" &&
+    localValue !== null &&
+    !Array.isArray(localValue)
+  ) {
+    const merged = { ...localValue };
+
+    for (const key of Object.keys(cloudValue)) {
+      merged[key] = mergeSavedValues(
+        localValue[key],
+        cloudValue[key]
+      );
+    }
+
+    return merged;
+  }
+
+  return cloudValue;
+}
+
 export default function Register() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -44,7 +80,11 @@ export default function Register() {
   const [documents, setDocuments] = useState({});
   const [documentNames, setDocumentNames] = useState({});
   const [documentMeta, setDocumentMeta] = useState({});
-  const [docMeta, setDocMeta] = useState({ refNo: "", status: "draft" });
+  const [docMeta, setDocMeta] = useState({
+    refNo: "",
+    status: "draft",
+  });
+
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,14 +101,18 @@ export default function Register() {
   }, [formData]);
 
   const stepParam = searchParams.get("step");
+
   const activeStepNumber =
     (stepParam && STEPS.find((s) => s.key === stepParam)?.number) ||
     currentStep;
 
   useEffect(() => {
-    setLastRegistrationId(id);
+    if (id) {
+      setLastRegistrationId(id);
+    }
   }, [id]);
 
+  // Load registration from Firebase and local storage.
   useEffect(() => {
     let cancelled = false;
 
@@ -76,23 +120,42 @@ export default function Register() {
       setLoading(true);
       setLoadError("");
 
+      if (!id) {
+        setLoadError("Registration ID is missing.");
+        setLoading(false);
+        return;
+      }
+
       const localRecord = getLocalRegistration(id);
 
-      if (!isFirebaseConfigured() || id.startsWith("local-")) {
-        const loadedFormData = localRecord?.formData || {};
+      function applyRecord(record) {
+        const loadedFormData = record?.formData || {};
 
         formDataRef.current = loadedFormData;
 
         setDocMeta({
-          refNo: localRecord?.refNo || id,
-          status: localRecord?.status || "draft",
+          refNo: record?.refNo || id,
+          status: record?.status || "draft",
         });
 
         setFormData(loadedFormData);
-        setDocuments(localRecord?.documents || {});
-        setDocumentNames(localRecord?.documentNames || {});
-        setDocumentMeta(localRecord?.documentMeta || {});
-        setLoading(false);
+        setDocuments(record?.documents || {});
+        setDocumentNames(record?.documentNames || {});
+        setDocumentMeta(record?.documentMeta || {});
+      }
+
+      // Local-only registration.
+      if (!isFirebaseConfigured() || id.startsWith("local-")) {
+        if (!cancelled) {
+          if (localRecord) {
+            applyRecord(localRecord);
+          } else {
+            setLoadError("Registration record not found.");
+          }
+
+          setLoading(false);
+        }
+
         return;
       }
 
@@ -111,67 +174,73 @@ export default function Register() {
 
         if (!snap.exists()) {
           if (localRecord) {
-            const loadedFormData = localRecord.formData || {};
-
-            formDataRef.current = loadedFormData;
-
-            setDocMeta({
-              refNo: localRecord.refNo || id,
-              status: localRecord.status || "draft",
-            });
-
-            setFormData(loadedFormData);
-            setDocuments(localRecord.documents || {});
-            setDocumentNames(localRecord.documentNames || {});
-            setDocumentMeta(localRecord.documentMeta || {});
+            applyRecord(localRecord);
           } else {
-            setDocMeta({ refNo: id, status: "draft" });
+            setLoadError("Registration record not found in Firebase.");
           }
 
           setLoading(false);
           return;
         }
 
-        const data = snap.data();
-        const loadedFormData = data.formData || {};
+        const cloudRecord = {
+          id: snap.id,
+          ...snap.data(),
+        };
 
-        formDataRef.current = loadedFormData;
+        // Merge local and cloud data instead of ignoring local values.
+        const mergedRecord = {
+          ...localRecord,
+          ...cloudRecord,
 
-        setDocMeta({
-          refNo: data.refNo || id,
-          status: data.status || "draft",
-        });
+          formData: mergeSavedValues(
+            localRecord?.formData || {},
+            cloudRecord.formData || {}
+          ),
 
-        setFormData(loadedFormData);
-        setDocuments(data.documents || {});
-        setDocumentNames(data.documentNames || {});
-        setDocumentMeta(data.documentMeta || {});
+          documents: mergeSavedValues(
+            localRecord?.documents || {},
+            cloudRecord.documents || {}
+          ),
+
+          documentNames: mergeSavedValues(
+            localRecord?.documentNames || {},
+            cloudRecord.documentNames || {}
+          ),
+
+          documentMeta: mergeSavedValues(
+            localRecord?.documentMeta || {},
+            cloudRecord.documentMeta || {}
+          ),
+        };
+
+        applyRecord(mergedRecord);
+
+        // Keep the recovered data available locally.
+        saveLocalRegistration(id, mergedRecord);
       } catch (err) {
-        if (!cancelled) {
-          const loadedFormData = localRecord?.formData || {};
+        console.error("Registration loading failed:", err);
 
-          formDataRef.current = loadedFormData;
+        if (cancelled) return;
 
-          setDocMeta({
-            refNo: localRecord?.refNo || id,
-            status: localRecord?.status || "draft",
-          });
+        if (localRecord) {
+          applyRecord(localRecord);
 
-          setFormData(loadedFormData);
-          setDocuments(localRecord?.documents || {});
-          setDocumentNames(localRecord?.documentNames || {});
-          setDocumentMeta(localRecord?.documentMeta || {});
-
-          if (!localRecord) {
-            setLoadError(
-              `Could not load registration from Firebase: ${
-                err?.message || "Unknown error"
-              }`
-            );
-          }
+          showToast(
+            "Loaded locally saved registration. Firebase could not be reached.",
+            "info"
+          );
+        } else {
+          setLoadError(
+            `Could not load registration from Firebase: ${
+              err?.message || "Unknown error"
+            }`
+          );
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
@@ -222,7 +291,7 @@ export default function Register() {
       ...extraFields,
     };
 
-    // Save locally first, so data is not lost if cloud sync fails.
+    // Save locally first.
     saveLocalRegistration(id, payload);
 
     if (!isFirebaseConfigured() || id.startsWith("local-")) {
@@ -233,7 +302,6 @@ export default function Register() {
       throw new Error("Firebase database is not initialized.");
     }
 
-    // Wait longer for Firestore instead of failing after 2.5 seconds.
     await withTimeout(
       setDoc(
         doc(db, "registrations", id),
@@ -328,7 +396,9 @@ export default function Register() {
       }));
 
       showToast(
-        cloudSynced ? "Draft saved successfully to Firebase." : "Draft saved locally.",
+        cloudSynced
+          ? "Draft saved successfully to Firebase."
+          : "Draft saved locally.",
         "success"
       );
     } catch (err) {
@@ -588,6 +658,7 @@ export default function Register() {
           <h3>
             Step {activeStepObj.number}: {activeStepObj.label}
           </h3>
+
           <p className="muted">
             {activeStepObj.label} details for {docMeta.refNo || id}.
           </p>
@@ -602,7 +673,11 @@ export default function Register() {
         <div className="flash-wrap">
           <div className={`flash ${toast.type}`}>
             <span>{toast.message}</span>
-            <button type="button" onClick={() => setToast(null)}>
+
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+            >
               &times;
             </button>
           </div>
@@ -612,10 +687,15 @@ export default function Register() {
       <div className="page-heading">
         <div>
           <h2>Company Registration</h2>
-          <p className="muted">Reference: {docMeta.refNo || id}</p>
+
+          <p className="muted">
+            Reference: {docMeta.refNo || id}
+          </p>
         </div>
 
-        <span className="badge muted">{docMeta.status}</span>
+        <span className="badge muted">
+          {docMeta.status}
+        </span>
       </div>
 
       <div className="steps step-chips">
@@ -633,7 +713,7 @@ export default function Register() {
               type="button"
               className={stateClass}
               onClick={() => goToStep(step.number)}
-              disabled={saving}
+              disabled={saving || loading}
             >
               <span>{step.number}.</span>
               <span>{step.label}</span>
@@ -644,10 +724,14 @@ export default function Register() {
 
       {loading ? (
         <div className="glass">
-          <p className="muted">Loading registration...</p>
+          <p className="muted">
+            Loading registration...
+          </p>
         </div>
       ) : loadError ? (
-        <div className="notice">{loadError}</div>
+        <div className="notice">
+          {loadError}
+        </div>
       ) : (
         <>
           {renderStepContent()}

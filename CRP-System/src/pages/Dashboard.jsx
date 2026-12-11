@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
@@ -132,7 +131,7 @@ export default function Dashboard() {
   const firebaseReady = isFirebaseConfigured() && Boolean(db);
 
   const [registrations, setRegistrations] = useState(() =>
-    firebaseReady ? getSortedLocalRows() : getSortedLocalRows()
+    getSortedLocalRows()
   );
 
   const [loading, setLoading] = useState(firebaseReady);
@@ -338,10 +337,18 @@ export default function Dashboard() {
         err
       );
 
-      setError(
-        err?.message ||
-          "Unable to create registration in Firebase. Please try again."
-      );
+      // Fallback to local draft if Firestore write times out.
+      const fallbackId = `local-${generateHexSuffix()}`;
+
+      saveLocalRegistration(fallbackId, {
+        refNo,
+        status: "draft",
+        createdAt: Date.now(),
+        formData: {},
+        documents: {},
+      });
+
+      navigate(`/register/${fallbackId}`);
     } finally {
       setCreating(false);
     }
@@ -358,7 +365,7 @@ export default function Dashboard() {
               type="button"
               onClick={() => setFlash("")}
             >
-              &times;
+              ×
             </button>
           </div>
         </div>
@@ -445,7 +452,7 @@ export default function Dashboard() {
               ) : registrations.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="muted">
-                    No registrations found. Click &ldquo;New Registration&rdquo; to begin.
+                    No registrations found. Click “New Registration” to begin.
                   </td>
                 </tr>
               ) : (
