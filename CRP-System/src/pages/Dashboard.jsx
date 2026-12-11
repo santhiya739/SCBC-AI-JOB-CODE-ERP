@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
   onSnapshot,
   serverTimestamp,
+  setDoc,
 } from "firebase/firestore";
 
 import Layout from "../components/Layout.jsx";
@@ -102,8 +102,6 @@ function getSortedLocalRows() {
   return rows;
 }
 
-// Cloud records take priority.
-// Local-only records are also displayed.
 function mergeRegistrationRows(cloudRows) {
   const records = new Map();
 
@@ -150,7 +148,6 @@ export default function Dashboard() {
     }
   }, [location.pathname, location.state, navigate]);
 
-  // Load registrations from Firestore.
   useEffect(() => {
     if (!firebaseReady) {
       setRegistrations(getSortedLocalRows());
@@ -173,7 +170,6 @@ export default function Dashboard() {
 
     const unsubscribe = onSnapshot(
       collection(db, "registrations"),
-
       (snapshot) => {
         if (!active) return;
 
@@ -190,24 +186,17 @@ export default function Dashboard() {
         setLoading(false);
         setError("");
       },
-
       (err) => {
         if (!active) return;
 
         clearTimeout(fallbackTimer);
 
-        console.error(
-          "Dashboard Firestore loading error:",
-          err
-        );
-
+        console.error("Dashboard Firestore loading error:", err);
         setRegistrations(getSortedLocalRows());
-
         setError(
           err?.message ||
             "Unable to connect to Firebase. Showing locally saved records."
         );
-
         setLoading(false);
       }
     );
@@ -219,7 +208,6 @@ export default function Dashboard() {
     };
   }, [firebaseReady]);
 
-  // Dashboard statistics.
   const stats = useMemo(() => {
     return registrations.reduce(
       (acc, item) => {
@@ -246,7 +234,6 @@ export default function Dashboard() {
     );
   }, [registrations]);
 
-  // Delete registration.
   async function handleDelete(item) {
     const label = item.refNo || item.id;
 
@@ -282,15 +269,10 @@ export default function Dashboard() {
       setFlash(`Registration ${label} deleted.`);
     } catch (err) {
       console.error("Registration deletion failed:", err);
-
-      setError(
-        err?.message ||
-          "Failed to delete registration."
-      );
+      setError(err?.message || "Failed to delete registration.");
     }
   }
 
-  // Create a new registration.
   async function handleNewRegistration() {
     if (creating) return;
 
@@ -300,7 +282,6 @@ export default function Dashboard() {
     const refNo = `QCRP-2026-${generateHexSuffix()}`;
 
     try {
-      // Local-only mode.
       if (!firebaseReady) {
         const localId = `local-${generateHexSuffix()}`;
 
@@ -316,39 +297,41 @@ export default function Dashboard() {
         return;
       }
 
-      // Firebase mode.
-      const docRef = await withTimeout(
-        addDoc(collection(db, "registrations"), {
-          refNo,
-          status: "draft",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          formData: {},
-          documents: {},
-        }),
-        15000,
-        "Creating registration timed out. Please check your Firebase connection before trying again."
-      );
+      // Create Firestore document ID locally without waiting on network ack
+      const newDocRef = doc(collection(db, "registrations"));
+      const nowMs = Date.now();
 
-      navigate(`/register/${docRef.id}`);
-    } catch (err) {
-      console.error(
-        "New registration creation failed:",
-        err
-      );
-
-      // Fallback to local draft if Firestore write times out.
-      const fallbackId = `local-${generateHexSuffix()}`;
-
-      saveLocalRegistration(fallbackId, {
+      const localPayload = {
         refNo,
         status: "draft",
-        createdAt: Date.now(),
+        createdAt: nowMs,
+        updatedAt: nowMs,
         formData: {},
         documents: {},
+      };
+
+      saveLocalRegistration(newDocRef.id, localPayload);
+
+      // Sync to Firestore in background so timeout never blocks navigation
+      setDoc(newDocRef, {
+        refNo,
+        status: "draft",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        formData: {},
+        documents: {},
+      }).catch((err) => {
+        console.error("Firestore background sync error:", err);
+        setError("Cloud save failed: " + (err?.message || "unknown error"));
       });
 
-      navigate(`/register/${fallbackId}`);
+      navigate(`/register/${newDocRef.id}`);
+    } catch (err) {
+      console.error("New registration creation failed:", err);
+      setError(
+        err?.message ||
+          "Unable to create registration. Please try again."
+      );
     } finally {
       setCreating(false);
     }

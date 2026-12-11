@@ -1,5 +1,8 @@
-﻿import { initializeApp } from "firebase/app";
-import { initializeFirestore } from "firebase/firestore";
+﻿import { initializeApp, getApps, getApp } from "firebase/app";
+import {
+  initializeFirestore,
+  getFirestore
+} from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { isFirebaseConfigured } from "./utils/firestoreSync";
 
@@ -17,10 +20,23 @@ let db = null;
 let storage = null;
 
 if (isFirebaseConfigured()) {
-  app = initializeApp(firebaseConfig);
-  db = initializeFirestore(app, {
-    experimentalForceLongPolling: true,
-  });
+  app = getApps().length
+    ? getApp()
+    : initializeApp(firebaseConfig);
+
+  try {
+    db = initializeFirestore(app, {
+      experimentalAutoDetectLongPolling: true,
+    });
+  } catch (error) {
+    if (error.code === "failed-precondition" ||
+        error.code === "already-initialized") {
+      db = getFirestore(app);
+    } else {
+      throw error;
+    }
+  }
+
   storage = getStorage(app);
 }
 
