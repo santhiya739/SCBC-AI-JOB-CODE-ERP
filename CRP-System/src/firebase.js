@@ -1,5 +1,5 @@
 ﻿import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { isFirebaseConfigured } from "./utils/firestoreSync";
 
@@ -18,7 +18,9 @@ let storage = null;
 
 if (isFirebaseConfigured()) {
   app = initializeApp(firebaseConfig);
-  db = getFirestore(app);
+  db = initializeFirestore(app, {
+    experimentalForceLongPolling: true,
+  });
   storage = getStorage(app);
 }
 
