@@ -7,6 +7,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
@@ -15,6 +16,9 @@ export default function Dashboard() {
     listClients()
       .then((data) => {
         if (active) setClients(data);
+      })
+      .catch((err) => {
+        if (active) setError(err?.message || 'Failed to load client records.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -128,6 +132,9 @@ export default function Dashboard() {
 
       {/* Filter & Table */}
       <div className="glass space-y-5">
+        {error && (
+          <div className="text-sm text-red-400">{error}</div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex-1 min-w-[240px] max-w-md">
             <input

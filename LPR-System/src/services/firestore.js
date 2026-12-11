@@ -11,7 +11,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { generateClientId } from '../utils/idGenerator';
-import { db, isFirebaseConfigured } from './firebase';
+import { db, ensureAnonymousAuth, isFirebaseConfigured } from './firebase';
 
 const STORAGE_KEY = 'lpr_system_clients_v1';
 const COUNTER_KEY = 'lpr_system_client_counter_v1';
@@ -74,6 +74,7 @@ export async function createClient(data = {}) {
       return record;
     }
 
+    await ensureAnonymousAuth();
     const docRef = doc(db, COLLECTION_NAME, clientId);
     await setDoc(docRef, {
       ...record,
@@ -94,6 +95,7 @@ export async function getClients() {
       );
     }
 
+    await ensureAnonymousAuth();
     const q = query(collection(db, COLLECTION_NAME), orderBy('updatedAt', 'desc'));
     const snapshot = await getDocs(q);
     return snapshot.docs.map((snap) => normalizeClientDoc(snap.id, snap.data()));
@@ -110,6 +112,7 @@ export async function getClient(id) {
       return clients.find((c) => c.id === id) || null;
     }
 
+    await ensureAnonymousAuth();
     const docRef = doc(db, COLLECTION_NAME, id);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
@@ -140,6 +143,7 @@ export async function updateClient(id, data = {}) {
       return merged;
     }
 
+    await ensureAnonymousAuth();
     const docRef = doc(db, COLLECTION_NAME, id);
     const snap = await getDoc(docRef);
     if (!snap.exists()) {
@@ -172,6 +176,7 @@ export async function deleteClient(id) {
       return true;
     }
 
+    await ensureAnonymousAuth();
     await deleteDoc(doc(db, COLLECTION_NAME, id));
     return true;
   } catch (err) {

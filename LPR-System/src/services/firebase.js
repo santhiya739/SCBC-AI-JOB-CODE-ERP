@@ -1,4 +1,3 @@
-
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -33,6 +32,10 @@ export const storage = getStorage(app);
 let anonymousSignInPromise = null;
 
 export async function ensureAnonymousAuth() {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
+
   if (auth.currentUser) {
     return auth.currentUser;
   }
