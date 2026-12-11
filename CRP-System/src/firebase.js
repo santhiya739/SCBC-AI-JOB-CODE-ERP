@@ -1,7 +1,8 @@
 ﻿import { initializeApp, getApps, getApp } from "firebase/app";
 import {
   initializeFirestore,
-  getFirestore
+  getFirestore,
+  setLogLevel
 } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { isFirebaseConfigured } from "./utils/firestoreSync";
@@ -36,6 +37,9 @@ if (isFirebaseConfigured()) {
       throw error;
     }
   }
+
+  // TEMPORARY: remove after debugging
+  setLogLevel("debug");
 
   storage = getStorage(app);
 }

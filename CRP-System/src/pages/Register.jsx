@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
@@ -311,8 +310,8 @@ export default function Register() {
         },
         { merge: true }
       ),
-      15000,
-      "Firebase save timed out after 15 seconds. Please check your connection."
+      30000,
+      "Cloud sync is taking too long. Your data is saved locally and will sync when the connection recovers."
     );
 
     return { cloudSynced: true };
