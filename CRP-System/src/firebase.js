@@ -27,7 +27,7 @@ if (isFirebaseConfigured()) {
 
   try {
     db = initializeFirestore(app, {
-      experimentalAutoDetectLongPolling: true,
+      experimentalForceLongPolling: true,
     });
   } catch (error) {
     if (error.code === "failed-precondition" ||
