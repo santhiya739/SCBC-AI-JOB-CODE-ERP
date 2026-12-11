@@ -1,19 +1,21 @@
 ﻿import { initializeApp, getApps, getApp } from "firebase/app";
 import {
   initializeFirestore,
-  getFirestore,
-  setLogLevel
+  getFirestore
 } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { isFirebaseConfigured } from "./utils/firestoreSync";
 
+const clean = (value) =>
+  String(value ?? "").trim().replace(/^["']+|["']+$/g, "");
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FB_API_KEY,
-  authDomain: import.meta.env.VITE_FB_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FB_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FB_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FB_SENDER_ID,
-  appId: import.meta.env.VITE_FB_APP_ID,
+  apiKey: clean(import.meta.env.VITE_FB_API_KEY),
+  authDomain: clean(import.meta.env.VITE_FB_AUTH_DOMAIN),
+  projectId: clean(import.meta.env.VITE_FB_PROJECT_ID),
+  storageBucket: clean(import.meta.env.VITE_FB_STORAGE_BUCKET),
+  messagingSenderId: clean(import.meta.env.VITE_FB_SENDER_ID),
+  appId: clean(import.meta.env.VITE_FB_APP_ID),
 };
 
 let app = null;
@@ -27,7 +29,7 @@ if (isFirebaseConfigured()) {
 
   try {
     db = initializeFirestore(app, {
-      experimentalForceLongPolling: true,
+      experimentalAutoDetectLongPolling: true,
     });
   } catch (error) {
     if (error.code === "failed-precondition" ||
@@ -37,9 +39,6 @@ if (isFirebaseConfigured()) {
       throw error;
     }
   }
-
-  // TEMPORARY: remove after debugging
-  setLogLevel("debug");
 
   storage = getStorage(app);
 }
